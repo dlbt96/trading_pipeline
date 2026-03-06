@@ -520,6 +520,7 @@ class TradingEnv(gym.Env):
         required_annual_return: float  = 0.05,
         sortino_window: int            = 252,
         max_holding_days: int          = 20,
+        idle_opportunity_coef: float   = 2.0,
     ):
         super().__init__()
         self.df              = df.reset_index(drop=True)
@@ -537,6 +538,7 @@ class TradingEnv(gym.Env):
         self.req_ret         = required_annual_return
         self.sw              = sortino_window
         self.max_hold        = max_holding_days
+        self.idle_opp_coef   = idle_opportunity_coef
 
         self.feat_cols = [c for c in OBS_FEATURES if c in df.columns]
         n_feat         = len(self.feat_cols)
@@ -696,6 +698,12 @@ class TradingEnv(gym.Env):
             # the bootstrap bonus (+0.01) making "always flat" worse than trading.
             idle_penalty = min(self._idle_bars / self.max_hold, 1.0) * 0.05
             reward -= idle_penalty
+
+            # Opportunity-cost penalty: if the market moves while we stay flat,
+            # apply a small penalty proportional to realised absolute return.
+            prev_close = float(self.df["Close"].iat[self.t - 1])
+            bar_move = abs(price / (prev_close + 1e-9) - 1.0)
+            reward -= float(np.clip(bar_move * self.idle_opp_coef, 0.0, 0.02))
 
         # ── Open new position ─────────────────────────────────────────────────
         if self.position == 0 and direction != 0:
